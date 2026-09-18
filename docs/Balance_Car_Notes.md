@@ -87,6 +87,7 @@
       - [记录 4：速度环限幅饱和致速度打满（Kp 与限幅失配）](#记录-4速度环限幅饱和致速度打满kp-与限幅失配)
       - [记录 5：转向环阻尼项符号反（正反馈发散）](#记录-5转向环阻尼项符号反正反馈发散)
       - [记录 6：micro-ROS 下行指令收不到（executor spin 超时单位笔误）](#记录-6micro-ros-下行指令收不到executor-spin-超时单位笔误)
+      - [记录 7: 直立环整定后, 立刻烧录速度环发生震荡](#记录-7-直立环整定后-立刻烧录速度环发生震荡)
     - [安全提示](#安全提示)
 
 在鱼香 ROS 差速底盘（`fishbot_motion_control`）基础上加装 MPU6050，拆下从动轮，整车退化为一级倒立摆，通过电机闭环控制实现两轮自平衡。
@@ -1279,6 +1280,12 @@ $$\Delta = K_p\theta_{cmd} + K_d\omega_z,\qquad \text{稳态 } \Delta=0\Rightarr
 2. `ros2 topic pub --once` 后立即 `ros2 topic info /balance_enable -v` 可见固件订阅端点（Subscription count = 1），排除"固件根本没订阅"。
 
 **修复** ：`rclc_executor_spin_some(&executor, 10)` → `rclc_executor_spin_some(&executor, RCL_MS_TO_NS(10))`（10 ms）。烧录后 `[CMD] arm requested` 立即出现，下行链路打通。教训：rclc 的 timeout 一律按 **纳秒** 传参，毫秒换算必须显式写 `RCL_MS_TO_NS()`，不可裸写数字。
+
+#### 记录 7: 直立环整定后, 立刻烧录速度环发生震荡
+
+**背景**: 直立环整定后, 会乘上裕度系数以消除震荡; 因此立刻烧录速度环出现震荡是异常现象.
+
+**修复**: 检查是否错误地引入了速度环微分项. 请确保速度环微分项为0.0f
 
 ### 安全提示
 
