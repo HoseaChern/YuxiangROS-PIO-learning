@@ -1,8 +1,27 @@
 /**
- * @brief 小车运动控制主程序: micro-ROS 订阅 /cmd_vel, 运动学逆解 + PID 控制, 发布 /odom 里程计
+ * @file main.cpp
+ * @brief stage02_ros_motion: micro-ROS 运动控制与里程计发布固件
  *
- * @note 本文件由原 src/main.cpp 迁移而来, 作为 test08_Publisher 环境保留已验证固件。
- *       主环境 src/main.cpp 已清空占位, 预留给后续新主程序 (雷达转接/运动控制+透传融合)。
+ * 阶段增量:
+ *   基线: stage01_motion_bringup
+ *   新增:
+ *     - micro-ROS 与 WiFi 连接 (net_boot.h 网络自举)
+ *     - 订阅 /cmd_vel 话题下发车体速度指令
+ *     - 定时发布 /odom 里程计话题
+ *   不变:
+ *     - 运动学逆解、编码器测速与 PID 轮速闭环结构与 stage01 一致
+ *     - 硬件引脚、PID 与运动学参数取自 include/RobotConfig/config.h
+ *
+ * 功能:
+ *   将 /cmd_vel 的 Twist 指令经运动学逆解转换为左右轮目标速度,
+ *   由 PID 控制器闭环驱动电机; 编码器累计里程计并定时发布 /odom。
+ *
+ * 依赖:
+ *   Esp32McpwmMotor, Esp32PcntEncoder, Kinematics, PIDController,
+ *   SemanticEnums, micro_ros_platformio, WiFi, NetBoot
+ *
+ * 编译/烧录:
+ *   pio run -e stage02_ros_motion -t upload
  */
 
 #include <Arduino.h>
@@ -25,10 +44,9 @@
 #include "config.h"
 #include "net_boot.h"
 
-// ============================================================================
-// 全局状态: 匿名命名空间限定为本文件（内部链接），符合 C++ 规范
-// 规则: 编译期常量一律 constexpr; 可变全局集中于此并注明被谁跨函数共享
-// ============================================================================
+// ---- 固件本地常量 ----
+// 匿名命名空间限定为本文件 (内部链接), 编译期常量一律 constexpr,
+// 可变全局集中于此并注明被谁跨函数共享
 namespace {
 
 // micro-ROS 执行器句柄数: /cmd_vel 订阅 + odom 发布定时器
@@ -56,7 +74,7 @@ rcl_timer_t timer;                 // 里程计发布定时器
 nav_msgs__msg__Odometry pub_msg; // 里程计消息 (odom_callback 填充)
 rcl_publisher_t publisher;       // 里程计发布者
 
-// ---- 函数前向声明（内部链接） ----
+// ---- 函数前向声明 (内部链接) ----
 
 bool create_entities();
 void destroy_entities();
@@ -122,9 +140,7 @@ void loop() {
     );
 }
 
-// ============================================================================
-// 函数实现（内部链接）
-// ============================================================================
+// ---- 函数实现 (内部链接) ----
 namespace {
 
 /**

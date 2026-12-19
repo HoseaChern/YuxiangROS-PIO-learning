@@ -1,6 +1,16 @@
 /**
  * @file main.cpp
- * @brief test09: 激光雷达 UART->WiFi TCP 透传固件 (ESP32-S3 兼任转接板)
+ * @brief stage04_lidar_bridge: 激光雷达 UART->WiFi TCP 透传固件 (ESP32-S3 兼任转接板)
+ *
+ * 阶段增量:
+ *   基线: 独立分支 (不依赖 stage01/stage02/stage03)
+ *   新增:
+ *     - WiFi 连接与 TCP client 主动连接上位机 ros_serial2wifi (端口 8889)
+ *     - UART1 读取雷达 Tx 数据 (115200, 单通道), 双向转发到 TCP
+ *     - M_CTR 输出 PWM 驱动雷达电机 (DTR 无法穿透 TCP/pty, 电机须由本端驱动)
+ *   不变:
+ *     - 仅使用 Arduino 内置 WiFi/HardwareSerial/LEDC, 不依赖第三方库
+ *     - 雷达引脚与网络参数取自 include/RobotConfig/config.h
  *
  * 功能:
  *   1. WiFi 连接
@@ -8,15 +18,20 @@
  *   3. UART1 读取雷达 Tx 数据 (115200, 单通道), 转发到 TCP
  *      读取与 [UART] 计数在第 0 步无条件执行, 判据不依赖 WiFi/TCP 状态
  *   4. TCP 下行数据转发回 UART (保留双向透传契约; X2L 无数据 RX, 雷达侧忽略)
- *   5. M_CTR 输出 PWM 驱动雷达电机 (DTR 无法穿透 TCP/pty, 电机须由本端驱动)
+ *   5. M_CTR 输出 PWM 驱动雷达电机
  *
- * 上位机链路: ros_serial2wifi(tcp_server:8889) -> /tmp/tty_laser -> ydlidar_ros2
- * 接口契约:  TCP client 主动连上位机 IP:8889 双向透传 UART, 上位机零改动。
+ * 接口:
+ *   上位机链路: ros_serial2wifi(tcp_server:8889) -> /tmp/tty_laser -> ydlidar_ros2
+ *   契约: TCP client 主动连上位机 IP:8889 双向透传 UART, 上位机零改动。
  *
  * 接线 (X2L, MX1.25-4P 线序 M_CTR->GND->Tx->VCC):
  *   VCC -> 5V;  GND -> GND;  Tx -> GPIO14 (UART1 RX);  M_CTR -> GPIO13 (PWM)
  *
- * 编译/烧录: pio run -e test09_bridge -t upload
+ * 依赖:
+ *   Arduino 内置 WiFi, HardwareSerial, LEDC; include/RobotConfig/config.h
+ *
+ * 编译/烧录:
+ *   pio run -e stage04_lidar_bridge -t upload
  */
 
 #include <Arduino.h>
@@ -24,6 +39,7 @@
 
 #include "config.h"
 
+// ---- 可变全局状态 ----
 namespace {
 
 WiFiClient tcp_client; // TCP client (连上位机 ros_serial2wifi)
@@ -71,10 +87,11 @@ bool connect_tcp() {
 
 } // namespace
 
+// ---- 函数实现 ----
 void setup() {
     Serial.begin(SERIAL_BAUD);
     delay(500);
-    Serial.println("\n=== test09_bridge: UART->WiFi 透传 ===");
+    Serial.println("\n=== stage04_lidar_bridge: UART->WiFi 透传 ===");
 
     // 雷达 UART1: 只配 RX (X2L 无数据 RX 引脚), 115200 8N1
     // 增大 RX 缓冲: 扫描数据流满载时防 FIFO 溢出丢帧 (需在 begin 前调用)

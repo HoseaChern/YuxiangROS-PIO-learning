@@ -1,21 +1,36 @@
 /**
  * @file main.cpp
- * @brief test13_balance: 两轮自平衡无线操控固件 (阶段四: micro-ROS + WiFi 键盘遥控)
+ * @brief stage03_balance_teleop: 两轮自平衡无线操控固件
  *
- * 在 test12 (速度环 PI + 直立环 PD 串级 + 单一转向环差模叠加) 基础上引入 micro-ROS 与 WiFi,
- * 由上位机 teleop_twist_keyboard 通过 /cmd_vel 键盘遥控; 武装/解除由 /balance_enable
- * 话题控制, Agent 会话断开自动解除武装。转向环与 test12 共用单一完整转向环
- * (Δ = Kp·θ_cmd + Kd·ωz), 差异仅在目标转角 θ_cmd 来源: /cmd_vel angular.z 角速度指令
- * 折算为目标转角 (无指令 ωz,set=0 时 θ_cmd=0, 仅剩阻尼项走直线)。
+ * 阶段增量:
+ *   基线: stage01_motion_bringup (独立于 stage02、stage04 的平衡车支线)
+ *   新增:
+ *     - 直立环 PD、速度环 PI 串级与单一转向环差模叠加
+ *     - MPU6050 姿态反馈、起控/倒地保护状态机与机械中值标定
+ *     - micro-ROS 与 WiFi 遥控: 订阅 /cmd_vel 与 /balance_enable
+ *     - 串口 (115200) 仅保留 's' 武装翻转与 'c' 中值标定
+ *   不变:
+ *     - 电机、编码器、IMU 引脚与控制参数取自 include/RobotConfig/config.h
+ *     - 编码器测速、运动学正解与 PID 控制器库接口沿用前序阶段
  *
- * 串口 (115200) 仅作调试辅助通道: 保留 's' 武装翻转 (等价 /balance_enable) 与 'c'
- * 标定机械中值 (仅 kIdle), 其余 test12 的步进类命令 (速度/运动开关/转向步进) 由
- * ROS /cmd_vel 话题替代; 串口处理与 test12 的差异 (逐周期单字符/采样期屏蔽) 见函数注释。
+ * 功能:
+ *   由上位机 teleop_twist_keyboard 通过 /cmd_vel 键盘遥控; 武装/解除由
+ *   /balance_enable 话题控制, Agent 会话断开自动解除武装。转向环采用单一完整转向环
+ *   ($Delta = K_p \theta_{cmd} + K_d \omega_z$), 目标转角 $\theta_{cmd}$ 由 /cmd_vel
+ *   angular.z 角速度指令折算 (无指令时 $\omega_{z,set}=0$, $\theta_{cmd}=0$,
+ *   仅剩阻尼项走直线)。
  *
- * 详细说明见 docs/Balance_Car_Notes.md: 命令通道/限幅 7.1, 转向控制 7.2,
- * 并发模型/安全 7.3, 方向约定 1.6/5.2, 上位机操作步骤 8.3。
+ * 接口:
+ *   话题: 订阅 /cmd_vel (Twist), 订阅 /balance_enable (Bool)
+ *   串口: 's' 武装翻转 (等价 /balance_enable), 'c' 标定机械中值 (仅 kIdle)
+ *   详细说明见 docs/design/05_teleop.md 与 docs/reproduction/index.md
  *
- * 编译: pio run -e test13_balance -t upload
+ * 依赖:
+ *   Esp32McpwmMotor, Esp32PcntEncoder, MPU6050_light, Kinematics,
+ *   PIDController, SemanticEnums, micro_ros_platformio, WiFi, NetBoot
+ *
+ * 编译/烧录:
+ *   pio run -e stage03_balance_teleop -t upload
  */
 
 #include <Arduino.h>
@@ -151,7 +166,7 @@ void setup() {
     balance_pid.update_pid(UPRIGHT_KP, UPRIGHT_KI, UPRIGHT_KD);
     balance_pid.output_limit(UPRIGHT_PWM_LIMIT);
 
-    // 与 test12 共用 TURN_KP/TURN_KI/TURN_KD 三元组 (KI 恒 0 占位), 无模式切换
+    // 转向环使用 TURN_KP/TURN_KI/TURN_KD 三元组 (KI 恒 0 占位), 无模式切换
     turn_pid.update_pid(TURN_KP, TURN_KI, TURN_KD);
     turn_pid.output_limit(TURN_PWM_LIMIT);
 
@@ -217,7 +232,7 @@ void enable_callback(const void* msg) {
  * @brief 处理串口命令 (在 control_step 中逐周期调用)
  *
  * 字符集: 's' 武装/解除 (等价 /balance_enable 翻转), 'c' 标定机械中值 (仅 kIdle)。
- * 主命令通道为 /cmd_vel 话题, 串口仅调试辅助, 故与 test12 有两处刻意差异:
+ * 主命令通道为 /cmd_vel 话题, 串口仅调试辅助, 处理规则如下:
  *   - 每周期至多消费一个字符 (10-12 用 while 清空积压): 串口积压摊薄到多周期处理,
  *     避免单周期长时间读 UART 拉长 5ms 控制节拍;
  *   - 标定采样期间 return, 不响应新命令 (10-12 采样期间仍轮询): 保证 0.2s 采样窗口
@@ -270,7 +285,7 @@ void handle_serial_command(float theta) {
  * @brief 单周期控制流程 (5ms 节拍, 由 balance_task 调用)
  *
  * 顺序: 姿态读取 -> 编码器测速 -> 命令快照/限幅 -> 串口命令 -> 状态机输出 -> 周期打印。
- * 坐标系与符号约定见文件头"方向约定", 与 test10/11/12 完全一致。
+ * 坐标系与符号约定见 docs/design/02_upright.md 与 docs/design/04_turn.md。
  */
 void control_step() {
     // 1. 姿态读取: mpu.update() 必须先于 getAngle/getGyro, 否则数据不刷新
@@ -360,8 +375,8 @@ void control_step() {
         const float inputs[2] = {theta, omega_pitch}; // [当前角度, 当前角速度]
         pwm_balance = balance_pid.update_pwm_upright(target_angle, inputs);
 
-        // 转向环 (单一完整转向环, docs 7.2): 遥控角速度指令折算为目标转角指令
-        // θ_cmd = -(Kd/Kp)·ωz_set (折算系数量纲 deg/(deg/s)=s, 见 docs 7.2 公式;
+        // 转向环 (单一完整转向环, 见 docs/design/04_turn.md): 遥控角速度指令折算为目标转角指令
+        // θ_cmd = -(Kd/Kp)·ωz_set (折算系数量纲 deg/(deg/s)=s, 见 docs/design/04_turn.md 公式;
         // 无指令 (teleop 松键发全零, ωz_set=0) 时 θ_cmd=0, 转向环仅剩阻尼项走直线
         const float turn_cmd_deg = -(TURN_KD / TURN_KP) * omega_z_target;
         pwm_delta = turn_pid.update_pwm_turn(turn_cmd_deg, omega_z);
@@ -400,7 +415,7 @@ void control_step() {
 /**
  * @brief 平衡控制任务 (core1, 5ms 固定节拍)
  *
- * 用 millis 绝对时刻补足节拍, 不沿用 test10/11/12 的 vTaskDelayUntil 骨架:
+ * 用 millis 绝对时刻补足节拍, 不采用 vTaskDelayUntil 骨架:
  * micro-ROS executor 与 WiFi 协议栈处理的临界区/中断可延迟 balance_task 的 tick 唤醒超过一个节拍 (控制周期超时)。
  * vTaskDelayUntil 超时后把唤醒锚点重写到理论时刻 (其实现为 *pxPreviousWakeTime = xTimeToWake), 会连续补跑 control_step 直至相位追平; 
  * 无线链路抖动时追赶式补跑放大控制输出突变。

@@ -1,3 +1,27 @@
+/**
+ * @file main.cpp
+ * @brief stage01_motion_bringup: 运动学逆解与轮速闭环基础固件
+ *
+ * 阶段增量:
+ *   基线: examples 参考书代码片段
+ *   新增:
+ *     - 电机驱动、编码器测速与速度换算
+ *     - PID 轮速闭环与运动学逆解串联
+ *   不变:
+ *     - 硬件引脚、PID 与运动学参数取自 include/RobotConfig/config.h
+ *     - 单个 setup()/loop() 的 Arduino 固件结构
+ *
+ * 功能:
+ *   给定目标车体线速度与角速度, 经运动学逆解得到左右轮目标速度,
+ *   用编码器测速与 PID 控制器闭环驱动两路电机, 并打印里程计位姿。
+ *
+ * 依赖:
+ *   Esp32McpwmMotor, Esp32PcntEncoder, Kinematics, PIDController, SemanticEnums
+ *
+ * 编译/烧录:
+ *   pio run -e stage01_motion_bringup -t upload
+ */
+
 #include <Arduino.h>
 #include <Esp32McpwmMotor.h>
 #include <Esp32PcntEncoder.h>
@@ -9,15 +33,17 @@
 
 namespace {
 
+// ---- 固件本地常量 ----
+// 跨固件共用参数 (串口/引脚/PID/运动学/目标速度/控制周期) 见 include/RobotConfig/config.h
+
 // ---- 可变全局状态 (跨 setup/update_and_control 共享) ----
-// 编译期常量 (串口/引脚/PID/运动学/目标速度/控制周期) 见 include/RobotConfig/config.h
 
 Esp32McpwmMotor motor;           // 电机驱动对象 (setup/loop 共享)
 Esp32PcntEncoder encoders[2];    // 编码器对象数组 (setup/loop 共享)
 PIDController pid_controller[2]; // PID 控制器对象数组 (setup/loop 共享)
 Kinematics kinematics;           // 运动学正逆解对象 (setup/loop 共享)
 
-// ---- 函数前向声明（内部链接） ----
+// ---- 函数前向声明 (内部链接) ----
 
 void update_and_control();
 
@@ -48,7 +74,7 @@ void setup() {
     kinematics.set_motor_param(DISTANCE_PER_TICK_MM); // 标定量标量化: 两电机共用
 
     // 运动学逆解: 目标线速度和角速度 -> 目标左轮速度和右轮速度
-    // 逆解输出仅本次使用, 声明为局部变量, 作用域最小化 (仿照 main.cpp)
+    // 逆解输出仅本次使用, 声明为局部变量, 作用域最小化
     // 车体速度: [VEL_LINEAR]=线速度 mm/s, [VEL_ANGULAR]=角速度 rad/s
     const float body_velocities[2] = {TARGET_LINEAR_SPEED_MM_S, TARGET_ANGULAR_SPEED_RAD_S};
     // 电机转速: [MOTOR_LEFT]=左, [MOTOR_RIGHT]=右, 单位 mm/s, 仅用于本次逆解计算

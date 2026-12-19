@@ -6,7 +6,7 @@
  * config.h 已被 .gitignore 忽略, 不入版本库, 因此调整引脚/IP 不会污染 git 工作区。
  * 本文件与 config.h 使用同一 include guard, 同一翻译单元内只应包含其一。
  *
- * 收纳范围 (src/main.cpp 与 src/tests/ 各测试固件共用):
+ * 收纳范围 (src/fishbot_ctrl/、src/examples/ 与 src/stages/ 各固件共用):
  *   - 串口波特率与控制周期
  *   - 电机/编码器引脚
  *   - PID 与运动学标定参数
@@ -16,9 +16,9 @@
  *   - 话题名与节点名
  *
  * 不收纳: EXECUTOR_HANDLES 等按各固件 micro-ROS 订阅/定时器数量取值的常量, 保留在各固件本地定义
- * (main=3 / test07=1 / test08=2 / test13=2; test06 无订阅/定时器, 契约要求句柄容量 >= 1, 取 1);
- * 平衡车固件 (main / test13) 的节点名 BALANCE_NODE_NAME="fishbot_balance" 亦为本地定义,
- * 与本文件的 NODE_NAME (test06/07/08) 互相区分。
+ * (主固件=3, stage02_ros_motion=2, stage03_balance_teleop=2);
+ * 平衡车固件 (主固件 / stage03_balance_teleop) 的节点名 BALANCE_NODE_NAME="fishbot_balance" 亦为本地定义,
+ * 与本文件的 NODE_NAME (stage02_ros_motion 使用) 互相区分。
  */
 #ifndef ROBOTCONFIG_H
 #define ROBOTCONFIG_H
@@ -62,9 +62,9 @@ constexpr float TARGET_ANGULAR_SPEED_RAD_S = 0.1f; // 目标角速度, 单位 ra
 
 // ---- 测试专用参数 ----
 
-constexpr uint32_t STEP_DELAY_MS = 2000;    // test01: 每个方向保持时间, 单位 ms
-constexpr int16_t MOTOR_SPEED = 70;         // test01/03: 测试转速, 范围 [-100, 100]
-constexpr float TARGET_SPEED_MM_S = 100.0f; // test04: 目标轮速, 单位 mm/s
+constexpr uint32_t STEP_DELAY_MS = 2000;    // stage01_motion_bringup: 每个方向保持时间, 单位 ms
+constexpr int16_t MOTOR_SPEED = 70;         // stage01_motion_bringup: 测试转速, 范围 [-100, 100]
+constexpr float TARGET_SPEED_MM_S = 100.0f; // stage01_motion_bringup: 目标轮速, 单位 mm/s
 
 // ---- 单位换算 ----
 
@@ -126,11 +126,11 @@ constexpr uint8_t BRIDGE_TASK_CORE = 0;
 // ---- 话题与节点 ----
 
 constexpr char CMD_VEL_TOPIC[] = "/cmd_vel"; // 速度指令话题名
-// 节点名: test06/07/08 用; 平衡车固件 (main / test13) 本地定义 BALANCE_NODE_NAME
+// 节点名: stage02_ros_motion 用; 平衡车固件 (主固件 / stage03_balance_teleop) 本地定义 BALANCE_NODE_NAME
 constexpr char NODE_NAME[] = "fishbot_motion_control";
 constexpr char ODOM_TOPIC[] = "/odom"; // 里程计话题名
 
-// ---- 激光雷达转接 (test09_bridge / 主固件 bridge_task) ----
+// ---- 激光雷达转接 (stage04_lidar_bridge / 主固件 bridge_task) ----
 // X2L 接口 (MX1.25-4P, 线序从左到右 M_CTR->GND->Tx->VCC):
 //   VCC(5V) -> 电源 5V; GND -> GND; Tx -> 本固件 UART RX; M_CTR -> PWM 调速
 // 注意: X2L 无数据 RX 引脚, 数据仅从 Tx 出 (单通道)。
@@ -140,14 +140,14 @@ constexpr uint8_t LIDAR_MOTOR_CTRL_PIN = 13; // 雷达 M_CTR 电机调速 (LEDC 
 constexpr uint32_t LIDAR_BAUD = 115200;      // 雷达串口波特率 (与上位机 ydlidar.yaml 一致)
 constexpr uint32_t LIDAR_PWM_FREQ = 10000;   // M_CTR PWM 频率, 单位 Hz (X2L 手册规格典型值 10kHz)
 constexpr uint8_t LIDAR_PWM_RES = 8;         // M_CTR PWM 分辨率, 单位 bit
-constexpr uint8_t LIDAR_PWM_CHANNEL = 0;     // M_CTR LEDC 通道号 (test09 独占, 取 0)
+constexpr uint8_t LIDAR_PWM_CHANNEL = 0;     // M_CTR LEDC 通道号 (stage04_lidar_bridge 独占, 取 0)
 constexpr uint32_t LIDAR_MOTOR_SPEED =
     89; // M_CTR 初始占空比 35% (89/255, 对齐 X2L 手册 PWM 典型值)
 
 constexpr uint16_t BRIDGE_TCP_PORT = 8889;     // 上位机 ros_serial2wifi tcp_server 端口
 constexpr uint32_t BRIDGE_RECONNECT_MS = 1000; // TCP 断线重连间隔, 单位 ms
 
-// ---- 直立环参数 (test10_upright / test11_speed / test12_turn / test13_balance / 主固件) ----
+// ---- 直立环参数 (stage03_balance_teleop / 主固件) ----
 // I2C 引脚从 N16R8 空闲集合 {3,46,9,10,11,12} 中选取:
 // 避开 strapping 引脚 3/46, 取 9/10 (无其他复用冲突); MPU6050 模块板载上拉电阻
 
@@ -175,7 +175,7 @@ constexpr uint16_t UPRIGHT_CALIB_CYCLES = 40;
 
 constexpr uint32_t IDLE_LOOP_MS = 1000; // 主循环空转延时, 单位 ms (控制全在 balance_task)
 
-// ---- 速度环参数 (test11_speed / 主固件) ----
+// ---- 速度环参数 (stage03_balance_teleop / 主固件) ----
 // 速度环为外环 (PI, 无 D), 输出为期望角度增量 (deg), 从 theta_0 减去后作为直立环目标:
 // target_angle = theta_0 - speed_output, 对应 docs 3.3 串级公式 ③
 // 注意: update_pwm_speed 输出经四舍五入取整为 int16_t, 分辨率 1deg, 整定时留意
@@ -184,21 +184,21 @@ constexpr float SPEED_KP = 0.05f;             // 速度环比例增益, 单位 d
 constexpr float SPEED_KI = SPEED_KP * 0.005f; // 速度环积分增益, 经验上为 KP 的 1/200
 constexpr float SPEED_KD = 0.0f;              // 速度环微分增益 (占位)
 constexpr float SPEED_OUTPUT_LIMIT = 10.0f;   // 速度环输出限幅 (角度增量, deg), 防目标角过大失衡
-constexpr float SPEED_SETPOINT_MM_S = 0.0f;   // 默认目标速度, 单位 mm/s (未武装时 '+'/'-' 串口设定)
-constexpr float SPEED_STEP_MM_S = 10.0f;      // 串口调速步进, 单位 mm/s ('+' 加 / '-' 减)
+constexpr float SPEED_SETPOINT_MM_S = 0.0f;   // 历史保留常量, 当前三环固件目标速度由 /cmd_vel 提供, 未使用
+constexpr float SPEED_STEP_MM_S = 10.0f;      // 历史保留常量, 当前固件不提供串口步进调速, 未使用
 
-// ---- 转向环参数 (test12_turn / test13_balance / 主固件) ----
+// ---- 转向环参数 (stage03_balance_teleop / 主固件) ----
 // 指令项增益(开环转角驱动), 单位 PWM/deg (0.5 起步: 低于此单步差速<死区, 轮子不转)
 constexpr float TURN_KP = 1.0f;
 constexpr float TURN_KI = 0.0f; // 积分增益 (占位)
 constexpr float TURN_KD = 0.6f; // 阻尼项增益(角速度阻尼), 单位 PWM/(deg/s) (经验起点, 待实测整定)
 constexpr float TURN_PWM_LIMIT = 60.0f;      // 转向环输出限幅 (差速量 Δ, PWM), 防 Δ 过大破坏平衡
-constexpr float TURN_ANGLE_STEP_DEG = 30.0f; // 串口转向步进角, 单位 deg ('l'/'r' 每次步进)
+constexpr float TURN_ANGLE_STEP_DEG = 30.0f; // 历史保留常量, 当前转向目标由 /cmd_vel 提供, 未使用
 
-// ---- 无线操控参数 (test13_balance / 主固件: micro-ROS 无线遥控) ----
+// ---- 无线操控参数 (stage03_balance_teleop / 主固件: micro-ROS 无线遥控) ----
 // /cmd_vel 指令限幅: teleop_twist_keyboard 默认 linear.x=0.5 m/s、angular.z=1.0 rad/s,
 // 平衡车本体调节能力有限, 固件侧限幅兜底; 上位机也可用 teleop 参数降速
-// (例如 --ros-args -p linear.x:=0.2, 详细操作见 docs/Balance_Car_Notes.md 无线操控章节)
+// (例如 --ros-args -p linear.x:=0.2, 详细操作见 docs/design/05_teleop.md)
 
 constexpr float CMD_MAX_LINEAR_MM_S = 300.0f;   // /cmd_vel linear.x 限幅, 单位 mm/s
 constexpr float CMD_MAX_ANGULAR_DEG_S = 150.0f; // /cmd_vel angular.z 限幅, 单位 deg/s

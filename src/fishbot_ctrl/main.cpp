@@ -1,13 +1,23 @@
 /**
  * @file main.cpp
- * @brief 主固件: 两轮自平衡无线操控 + 激光雷达透传融合 (单板方案)
+ * @brief 主固件: stage03_balance_teleop 与 stage04_lidar_bridge 融合 (单板方案)
  *
- * 本固件把两份固件融合到同一块 ESP32-S3:
- *   - test13_balance: micro-ROS 无线遥控 (订阅 /cmd_vel + /balance_enable) 与三环串级直立控制
- *   - test09_bridge:  雷达 UART1->WiFi TCP 透传, M_CTR PWM 驱动雷达电机
- *
- * 相对 test13 的增量: /odom 里程计发布 (nav_msgs/Odometry, 与 test08_Publisher 一致)
- * 与 bridge_task 雷达透传任务。
+ * 阶段增量:
+ *   基线: stage03_balance_teleop
+ *   融合 stage04_lidar_bridge:
+ *     - 新增 bridge_task (core0), 从 WiFi 就绪后建立 TCP client 连接上位机 8889,
+ *       将雷达 UART1 (GPIO14 RX, 115200) 数据双向转发, 并用 LEDC 在 M_CTR
+ *       (GPIO13) 输出 PWM 驱动雷达电机
+ *     - bridge_task 不重复调用 WiFi.begin(), 复用 micro_ros_task 建立的共享 WiFi 连接
+ *   融合 stage02_ros_motion 的里程计发布:
+ *     - micro-ROS 执行器增加 /odom 发布定时器 (EXECUTOR_HANDLES 由 2 增至 3),
+ *       odom_callback 用 balance_task 更新的 kinematics 里程计填充 nav_msgs/Odometry
+ *       并周期发布
+ *   不变:
+ *     - 三环串级直立控制、/cmd_vel 与 /balance_enable 订阅、串口 s/c 命令
+ *       全部沿用 stage03_balance_teleop
+ *     - 单板资源核验: 电机 MCPWM、编码器 PCNT、IMU I2C、雷达 UART1 与 LEDC
+ *       互不共用外设; micro-ROS UDP 8888 与透传 TCP 8889 端口独立
  *
  * 调度架构 (三部分互不阻塞):
  *   - balance_task  (core1, 5ms 固定节拍): 姿态读取 + 编码器测速 + 三环 PID + 串口命令
@@ -195,7 +205,7 @@ void setup() {
     balance_pid.update_pid(UPRIGHT_KP, UPRIGHT_KI, UPRIGHT_KD);
     balance_pid.output_limit(UPRIGHT_PWM_LIMIT);
 
-    // 与 test12 共用 TURN_KP/TURN_KI/TURN_KD 三元组 (KI 恒 0 占位), 无模式切换
+    // 转向环使用 TURN_KP/TURN_KI/TURN_KD 三元组 (KI 恒 0 占位), 无模式切换
     turn_pid.update_pid(TURN_KP, TURN_KI, TURN_KD);
     turn_pid.output_limit(TURN_PWM_LIMIT);
 
@@ -306,7 +316,7 @@ void odom_callback(rcl_timer_t* timer, int64_t last_call_time) {
  * @brief 处理串口命令 (在 control_step 中逐周期调用)
  *
  * 字符集: 's' 武装/解除 (等价 /balance_enable 翻转), 'c' 标定机械中值 (仅 kIdle)。
- * 主命令通道为 /cmd_vel 话题, 串口仅调试辅助, 故与 test12 有两处刻意差异:
+ * 主命令通道为 /cmd_vel 话题, 串口仅调试辅助, 处理规则如下:
  *   - 每周期至多消费一个字符 (10-12 用 while 清空积压): 串口积压摊薄到多周期处理,
  *     避免单周期长时间读 UART 拉长 5ms 控制节拍;
  *   - 标定采样期间 return, 不响应新命令 (10-12 采样期间仍轮询): 保证 0.2s 采样窗口
@@ -359,7 +369,7 @@ void handle_serial_command(float theta) {
  * @brief 单周期控制流程 (5ms 节拍, 由 balance_task 调用)
  *
  * 顺序: 姿态读取 -> 编码器测速 -> 命令快照/限幅 -> 串口命令 -> 状态机输出 -> 周期打印。
- * 坐标系与符号约定见文件头"方向约定", 与 test10/11/12 完全一致。
+ * 坐标系与符号约定见 docs/design/02_upright.md 与 docs/design/04_turn.md。
  */
 void control_step() {
     // 1. 姿态读取: mpu.update() 必须先于 getAngle/getGyro, 否则数据不刷新
@@ -452,8 +462,8 @@ void control_step() {
         const float inputs[2] = {theta, omega_pitch}; // [当前角度, 当前角速度]
         pwm_balance = balance_pid.update_pwm_upright(target_angle, inputs);
 
-        // 转向环 (单一完整转向环, docs 7.2): 遥控角速度指令折算为目标转角指令
-        // θ_cmd = -(Kd/Kp)·ωz_set (折算系数量纲 deg/(deg/s)=s, 见 docs 7.2 公式;
+        // 转向环 (单一完整转向环, 见 docs/design/04_turn.md): 遥控角速度指令折算为目标转角指令
+        // θ_cmd = -(Kd/Kp)·ωz_set (折算系数量纲 deg/(deg/s)=s, 见 docs/design/04_turn.md 公式;
         // 无指令 (teleop 松键发全零, ωz_set=0) 时 θ_cmd=0, 转向环仅剩阻尼项走直线
         const float turn_cmd_deg = -(TURN_KD / TURN_KP) * omega_z_target;
         pwm_delta = turn_pid.update_pwm_turn(turn_cmd_deg, omega_z);
@@ -492,7 +502,7 @@ void control_step() {
 /**
  * @brief 平衡控制任务 (core1, 5ms 固定节拍)
  *
- * 用 millis 绝对时刻补足节拍, 不沿用 test10/11/12 的 vTaskDelayUntil 骨架:
+ * 用 millis 绝对时刻补足节拍, 不采用 vTaskDelayUntil 骨架:
  * micro-ROS executor 与 WiFi 协议栈处理的临界区/中断可延迟 balance_task 的 tick 唤醒超过一个节拍 (控制周期超时)。
  * vTaskDelayUntil 超时后把唤醒锚点重写到理论时刻 (其实现为 *pxPreviousWakeTime = xTimeToWake), 会连续补跑 control_step 直至相位追平;
  * 无线链路抖动时追赶式补跑放大控制输出突变。
@@ -836,7 +846,7 @@ void micro_ros_task(void* param) {
     // 2. 初始化内存分配器
     allocator = rcl_get_default_allocator();
 
-    // 3. 填充里程计消息的 frame_id/child_frame_id (与 test08 一致): 字符串由
+    // 3. 填充里程计消息的 frame_id/child_frame_id: 字符串由
     //    micro_ros_string_utilities_set 分配堆内存, 消息对象 pub_msg 跨重建循环存活,
     //    故只分配一次, 避免每次重建重复分配
     pub_msg.header.frame_id = micro_ros_string_utilities_set(pub_msg.header.frame_id, "odom");
