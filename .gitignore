@@ -2,6 +2,8 @@
 .pio/
 .vscode/
 
+__pycache__/
+
 include/RobotConfig/config.h
 
 # 第三方库集中存放

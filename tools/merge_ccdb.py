@@ -2,8 +2,8 @@
 """合并 .pio/ccdbs/*.json 为根目录 compile_commands.json (clangd 使用)。
 
 用法: python3 tools/merge_ccdb.py
-前置: 先按各环境执行 `pio run -t compiledb` 并将产物存为 .pio/ccdbs/<env>.json
-      (见仓库根 README.md 的"编译数据库"章节)。
+前置: 先按各环境执行 `pio run -e <env> -t compiledb` 并将产物存为 .pio/ccdbs/<env>.json。
+      环境列表与 platformio.ini 中 ESP32 环境保持一致, 切换环境后需先删除旧环境的 json。
 
 补偿 PIO `-t compiledb` 的已知缺陷:
   include/ 下的纯头文件子库 (如 include/SemanticEnums, 无 .cpp) 不会被注入 -I:
@@ -18,24 +18,63 @@
 import glob
 import json
 import os
+import re
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOOLCHAIN = os.path.expanduser("~/.platformio/packages/toolchain-xtensa-esp32s3/bin")
+TOOLCHAIN_ROOT = os.path.expanduser("~/.platformio/packages/toolchain-xtensa-esp32s3")
+TOOLCHAIN = os.path.join(TOOLCHAIN_ROOT, "bin")
+
+
+def toolchain_system_includes() -> list[str]:
+    """返回 xtensa g++ 默认搜索的 C/C++ 头文件目录, 供 clangd 解析系统头。"""
+    target_inc = os.path.join(TOOLCHAIN_ROOT, "xtensa-esp32s3-elf", "include")
+    gcc_inc_roots = sorted(
+        glob.glob(os.path.join(TOOLCHAIN_ROOT, "lib", "gcc", "xtensa-esp32s3-elf", "*", "include"))
+    )
+    includes = [
+        os.path.join(target_inc, "c++", "8.4.0"),
+        os.path.join(target_inc, "c++", "8.4.0", "xtensa-esp32s3-elf"),
+        os.path.join(target_inc, "c++", "8.4.0", "backward"),
+    ]
+    if gcc_inc_roots:
+        includes.append(os.path.join(os.path.dirname(gcc_inc_roots[-1]), "include-fixed"))
+    includes.extend(
+        [
+            os.path.join(TOOLCHAIN_ROOT, "xtensa-esp32s3-elf", "sys-include"),
+            target_inc,
+        ]
+    )
+    return [p for p in includes if os.path.isdir(p)]
+
+
+def project_envs() -> list[str]:
+    """从 platformio.ini 读取全部 [env:...] 名称, 排除主机测试环境 native。"""
+    with open(os.path.join(REPO, "platformio.ini"), encoding="utf-8") as fh:
+        envs = re.findall(r"^\[env:([^\]]+)\]", fh.read(), flags=re.MULTILINE)
+    return [env for env in envs if env != "native"]
 # include/ 下纯头文件子库: 源码以短名引用, PIO 只注入 -I include 顶层而不带子目录,
 # 故 compiledb 漏注入; 路径相对仓库根, 随条目的 directory 解析
 HEADER_ONLY_LIBS = ("include/SemanticEnums", "include/RobotConfig", "include/NetBoot")
 # 头文件条目宿主: 键为缺条目的头文件, 值为提供解析上下文的源文件
 # (其编译条目含该头文件所需全部 include 路径)
 HEADER_ENTRY_HOSTS = {
-    "include/NetBoot/net_boot.h": "src/main.cpp",
-    "include/RobotConfig/config.h": "src/main.cpp",
-    "include/RobotConfig/config.example.h": "src/main.cpp",
-    "include/SemanticEnums/SemanticEnums.h": "src/main.cpp",
+    "include/NetBoot/net_boot.h": "src/fishbot_ctrl/main.cpp",
+    "include/RobotConfig/config.h": "src/fishbot_ctrl/main.cpp",
+    "include/RobotConfig/config.example.h": "src/fishbot_ctrl/main.cpp",
+    "include/SemanticEnums/SemanticEnums.h": "src/fishbot_ctrl/main.cpp",
 }
 
 
 def main() -> None:
-    ccdbs = sorted(glob.glob(os.path.join(REPO, ".pio/ccdbs/*.json")))
+    system_includes = toolchain_system_includes()
+    ccdbs = [
+        os.path.join(REPO, ".pio/ccdbs", f"{env}.json")
+        for env in project_envs()
+        if os.path.isfile(os.path.join(REPO, ".pio/ccdbs", f"{env}.json"))
+    ]
+    missing_envs = [env for env in project_envs() if not os.path.isfile(os.path.join(REPO, ".pio/ccdbs", f"{env}.json"))]
+    if missing_envs:
+        print("missing ccdb for envs:", ", ".join(missing_envs))
     seen: set[str] = set()
     out: list[dict] = []
     for f in ccdbs:
@@ -46,6 +85,10 @@ def main() -> None:
             # 相对编译器名补绝对路径前缀; 不用 sed 全局替换 (名字也存在于绝对路径内)
             if cmd.startswith("xtensa-esp32s3-elf-"):
                 e["command"] = f"{TOOLCHAIN}/{cmd}"
+            # clangd 不使用 g++ 的隐式工具链头文件搜索路径, 显式补齐 C/C++ 系统头目录
+            for inc in system_includes:
+                if f"-isystem {inc}" not in e["command"]:
+                    e["command"] += f" -isystem {inc}"
             # 兜底: header-only 库缺失的 -I, 避免 clangd 误报
             for inc in HEADER_ONLY_LIBS:
                 if f"-I{inc}" not in e["command"] and f"-I {inc}" not in e["command"]:
