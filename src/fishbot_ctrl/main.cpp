@@ -56,6 +56,7 @@
 #include <std_msgs/msg/bool.h>
 
 #include <cmath>
+#include <cstring>
 
 #include <Kinematics.h>
 #include <PIDController.h>
@@ -63,6 +64,15 @@
 
 #include "config.h"
 #include "net_boot.h"
+
+// 串口在线自整定编译开关: 默认关闭; 由调参环境以 -DFISHBOT_AUTO_TUNE=1 开启
+#ifndef FISHBOT_AUTO_TUNE
+#define FISHBOT_AUTO_TUNE 0
+#endif
+
+#if FISHBOT_AUTO_TUNE
+#include <AutoTuneSerial.h>
+#endif
 
 namespace {
 
@@ -126,6 +136,179 @@ volatile bool cmd_enable = false;                    // /balance_enable data: tr
 
 // 里程计临界区: balance_task 积分写 / odom_callback 拷贝读, 防多字段读到混合状态
 portMUX_TYPE odom_mux = portMUX_INITIALIZER_UNLOCKED;
+
+#if FISHBOT_AUTO_TUNE
+// ---- 串口在线自整定适配层 (仅调参环境编译) ----
+// 数据结构与临界区职责:
+//   tune_pending  = 调参器写入的候选增益 (服务任务写, 控制任务取)
+//   tune_active   = 控制任务当前生效增益 (仅控制任务访问)
+//   tune_sample   = 控制任务发布的单拍快照 (控制任务写, 服务任务读)
+//   tune_manual_queue = 非 '@' 的单字符手动命令 's'/'c' 转发队列
+// 所有跨任务字段均由 tune_mux 保护, 控制律本身不感知协议与传输.
+
+struct TuneGains {
+    float upright_kp;
+    float upright_kd;
+    float speed_kp;
+    float speed_ki;
+    float turn_kp;
+    float turn_kd;
+};
+
+struct TuneParamSpec {
+    const char* name;
+    float TuneGains::* member;
+    float min_value;
+    float max_value;
+};
+
+// 固件侧绝对安全边界: 调参器只能在此盒约束内写参, 越界由协议层拒绝
+constexpr TuneParamSpec TUNE_PARAMS[] = {
+    {"upright_kp", &TuneGains::upright_kp, 0.0f, 60.0f},
+    {"upright_kd", &TuneGains::upright_kd, 0.0f, 5.0f},
+    {"speed_kp", &TuneGains::speed_kp, 0.0f, 0.2f},
+    {"speed_ki", &TuneGains::speed_ki, 0.0f, 0.02f},
+    {"turn_kp", &TuneGains::turn_kp, 0.0f, 5.0f},
+    {"turn_kd", &TuneGains::turn_kd, 0.0f, 4.0f},
+};
+constexpr size_t TUNE_PARAM_COUNT = sizeof(TUNE_PARAMS) / sizeof(TUNE_PARAMS[0]);
+constexpr uint8_t TUNE_MANUAL_QUEUE_SIZE = 8;
+
+portMUX_TYPE tune_mux = portMUX_INITIALIZER_UNLOCKED;
+TuneGains tune_pending = {UPRIGHT_KP, UPRIGHT_KD, SPEED_KP, SPEED_KI, TURN_KP, TURN_KD};
+TuneGains tune_active = {UPRIGHT_KP, UPRIGHT_KD, SPEED_KP, SPEED_KI, TURN_KP, TURN_KD};
+bool tune_gains_dirty = false;
+AutoTuneSample tune_sample;
+char tune_manual_queue[TUNE_MANUAL_QUEUE_SIZE] = {};
+uint8_t tune_manual_head = 0;
+uint8_t tune_manual_count = 0;
+AutoTuneSerialServer tune_server;
+
+const TuneParamSpec* find_tune_param(const char* name) {
+    for (size_t i = 0; i < TUNE_PARAM_COUNT; ++i) {
+        if (std::strcmp(name, TUNE_PARAMS[i].name) == 0) {
+            return &TUNE_PARAMS[i];
+        }
+    }
+    return nullptr;
+}
+
+class FishBotTuneTarget : public AutoTuneTarget {
+  public:
+    size_t parameterCount() const override { return TUNE_PARAM_COUNT; }
+
+    const char* parameterName(size_t index) const override {
+        return (index < TUNE_PARAM_COUNT) ? TUNE_PARAMS[index].name : "";
+    }
+
+    bool setParameter(const char* name, float value, const char** error) override {
+        const TuneParamSpec* spec = find_tune_param(name);
+        if (spec == nullptr) {
+            *error = "UNKNOWN_PARAM";
+            return false;
+        }
+        if (!std::isfinite(value) || (value < spec->min_value) || (value > spec->max_value)) {
+            *error = "RANGE";
+            return false;
+        }
+        portENTER_CRITICAL(&tune_mux);
+        tune_pending.*(spec->member) = value;
+        tune_gains_dirty = true;
+        portEXIT_CRITICAL(&tune_mux);
+        return true;
+    }
+
+    bool getParameter(const char* name, float* value) override {
+        const TuneParamSpec* spec = find_tune_param(name);
+        if (spec == nullptr) {
+            return false;
+        }
+        portENTER_CRITICAL(&tune_mux);
+        *value = tune_pending.*(spec->member);
+        portEXIT_CRITICAL(&tune_mux);
+        return true;
+    }
+
+    bool isIdle() override {
+        portENTER_CRITICAL(&tune_mux);
+        const uint8_t state = tune_sample.state;
+        portEXIT_CRITICAL(&tune_mux);
+        return state == 0;
+    }
+
+    void requestArm(bool armed) override {
+        portENTER_CRITICAL(&cmd_mux);
+        cmd_enable = armed;
+        if (!armed) {
+            cmd_linear_mps = 0.0f;
+            cmd_angular_rps = 0.0f;
+        }
+        portEXIT_CRITICAL(&cmd_mux);
+    }
+
+    void requestCommand(float linear_mps, float angular_rps) override {
+        portENTER_CRITICAL(&cmd_mux);
+        cmd_linear_mps = linear_mps;
+        cmd_angular_rps = angular_rps;
+        portEXIT_CRITICAL(&cmd_mux);
+    }
+
+    void readSample(AutoTuneSample* sample) override {
+        portENTER_CRITICAL(&tune_mux);
+        *sample = tune_sample;
+        portEXIT_CRITICAL(&tune_mux);
+    }
+
+    void onManualCommand(char command) override {
+        portENTER_CRITICAL(&tune_mux);
+        if (tune_manual_count < TUNE_MANUAL_QUEUE_SIZE) {
+            const uint8_t tail = (tune_manual_head + tune_manual_count) % TUNE_MANUAL_QUEUE_SIZE;
+            tune_manual_queue[tail] = command;
+            ++tune_manual_count;
+        }
+        portEXIT_CRITICAL(&tune_mux);
+    }
+};
+
+FishBotTuneTarget tune_target;
+
+void tune_apply_pending() {
+    TuneGains gains = {};
+    bool dirty = false;
+    portENTER_CRITICAL(&tune_mux);
+    dirty = tune_gains_dirty;
+    if (dirty) {
+        gains = tune_pending;
+        tune_gains_dirty = false;
+    }
+    portEXIT_CRITICAL(&tune_mux);
+    if (!dirty) {
+        return;
+    }
+    speed_pid.update_pid(gains.speed_kp, gains.speed_ki, SPEED_KD);
+    balance_pid.update_pid(gains.upright_kp, UPRIGHT_KI, gains.upright_kd);
+    turn_pid.update_pid(gains.turn_kp, TURN_KI, gains.turn_kd);
+    tune_active = gains;
+}
+
+void tune_publish_sample(
+    float theta_deg, float omega_pitch_dps, float omega_z_dps, float speed_mm_s, int16_t pwm_left,
+    int16_t pwm_right, float reference_speed_mm_s, float reference_omega_z_dps
+) {
+    portENTER_CRITICAL(&tune_mux);
+    tune_sample.timestamp_ms = millis();
+    tune_sample.state = (balance_state == BalanceState::kRunning) ? 1 : 0;
+    tune_sample.theta_deg = theta_deg - zero_pitch_deg;
+    tune_sample.omega_pitch_dps = omega_pitch_dps;
+    tune_sample.omega_z_dps = omega_z_dps;
+    tune_sample.speed_mm_s = speed_mm_s;
+    tune_sample.pwm_left = pwm_left;
+    tune_sample.pwm_right = pwm_right;
+    tune_sample.reference_speed_mm_s = reference_speed_mm_s;
+    tune_sample.reference_omega_z_dps = reference_omega_z_dps;
+    portEXIT_CRITICAL(&tune_mux);
+}
+#endif // FISHBOT_AUTO_TUNE
 
 // ---- 函数前向声明 (内部链接) ----
 
@@ -240,6 +423,13 @@ void setup() {
         nullptr,
         BRIDGE_TASK_CORE
     );
+
+#if FISHBOT_AUTO_TUNE
+    // 串口在线整定服务 (core0, 低优先级): 仅在调参环境创建, 不占用控制任务节拍
+    if (!tune_server.begin(&tune_target, &Serial, BALANCE_PERIOD_MS)) {
+        Serial.println("[AT] auto-tune disabled: task creation failed");
+    }
+#endif
 }
 
 void loop() {
@@ -339,10 +529,27 @@ void handle_serial_command(float theta) {
         return;
     }
 
+#if FISHBOT_AUTO_TUNE
+    // 调参环境由串口服务任务独占接收: 取出一条已转发的手动字符, 其余协议帧由服务任务处理
+    char cmd = 0;
+    bool has_command = false;
+    portENTER_CRITICAL(&tune_mux);
+    if (tune_manual_count > 0) {
+        cmd = tune_manual_queue[tune_manual_head];
+        tune_manual_head = (tune_manual_head + 1) % TUNE_MANUAL_QUEUE_SIZE;
+        --tune_manual_count;
+        has_command = true;
+    }
+    portEXIT_CRITICAL(&tune_mux);
+    if (!has_command) {
+        return;
+    }
+#else
     if (!Serial.available()) {
         return;
     }
     const char cmd = static_cast<char>(Serial.read());
+#endif
     switch (cmd) {
     case 's': {
         // 翻转武装请求 (与 /balance_enable 等价): 经临界区写, balance_task 下周期快照生效
@@ -372,6 +579,11 @@ void handle_serial_command(float theta) {
  * 坐标系与符号约定见 docs/design/02_upright.md 与 docs/design/04_turn.md。
  */
 void control_step() {
+    // 0. 调参环境: 把服务任务写入的候选增益在控制任务上下文应用到 PID 实例
+#if FISHBOT_AUTO_TUNE
+    tune_apply_pending();
+#endif
+
     // 1. 姿态读取: mpu.update() 必须先于 getAngle/getGyro, 否则数据不刷新
     mpu.update();
     const float theta = mpu.getAngleY();      // 控制角 (deg): 后倾为正
@@ -446,6 +658,8 @@ void control_step() {
             balance_armed = false;
             portENTER_CRITICAL(&cmd_mux);
             cmd_enable = false; // 同步清除请求, 防止 ROS 侧 true 残留导致重新起控
+            cmd_linear_mps = 0.0f;
+            cmd_angular_rps = 0.0f;
             portEXIT_CRITICAL(&cmd_mux);
             motor.updateMotorSpeed(MOTOR_LEFT, 0);
             motor.updateMotorSpeed(MOTOR_RIGHT, 0);
@@ -465,7 +679,18 @@ void control_step() {
         // 转向环 (单一完整转向环, 见 docs/design/04_turn.md): 遥控角速度指令折算为目标转角指令
         // θ_cmd = -(Kd/Kp)·ωz_set (折算系数量纲 deg/(deg/s)=s, 见 docs/design/04_turn.md 公式;
         // 无指令 (teleop 松键发全零, ωz_set=0) 时 θ_cmd=0, 转向环仅剩阻尼项走直线
-        const float turn_cmd_deg = -(TURN_KD / TURN_KP) * omega_z_target;
+        float turn_kp = TURN_KP;
+        float turn_kd = TURN_KD;
+#if FISHBOT_AUTO_TUNE
+        turn_kp = tune_active.turn_kp;
+        turn_kd = tune_active.turn_kd;
+#endif
+        // TURN_KP=0 时不做指令折算: Kd>0 退化为纯阻尼, Kd=0 输出 0;
+        // 避免 Kd/Kp 产生 inf/NaN 经 fmin/fmax 变成满限幅差模量
+        float turn_cmd_deg = 0.0f;
+        if (turn_kp > 0.0f) {
+            turn_cmd_deg = -(turn_kd / turn_kp) * omega_z_target;
+        }
         pwm_delta = turn_pid.update_pwm_turn(turn_cmd_deg, omega_z);
 
         // 差模合成 (int 域求和, 避免窄化隐式告警): pwm_L = base + Δ, pwm_R = base - Δ
@@ -476,6 +701,20 @@ void control_step() {
         break;
     }
     }
+
+#if FISHBOT_AUTO_TUNE
+    // 调参环境: 发布本拍观测快照; 相对机械中值的倾角误差用于代价函数
+    tune_publish_sample(
+        theta,
+        omega_pitch,
+        omega_z,
+        speed_mm_s,
+        pwm_left,
+        pwm_right,
+        target_speed_mm_s,
+        omega_z_target
+    );
+#endif
 
     // 6. 文本打印: 以 10Hz 低频输出一行状态 (纯文本, 无绘图依赖), 供串口监视器观察
     static uint32_t last_print_ms = 0; // 上次打印时刻 (函数内静态, 跨周期保留)

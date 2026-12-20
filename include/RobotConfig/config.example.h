@@ -43,6 +43,13 @@ constexpr uint8_t ENC_LEFT_PIN_B = 15;
 constexpr uint8_t ENC_RIGHT_PIN_A = 17;
 constexpr uint8_t ENC_RIGHT_PIN_B = 18;
 
+// ---- 串口在线自整定编译开关 ----
+// 0 = 关闭 (默认生产固件); 1 = 开启有线 USB 串口在线整定服务
+// 通常不改本文件: 使用 platformio.ini 的 esp32-s3-devkitc-1-tune 环境注入
+#ifndef FISHBOT_AUTO_TUNE
+#define FISHBOT_AUTO_TUNE 0
+#endif
+
 // ---- PID 参数 ----
 
 constexpr float PID_KP = 0.625f;           // 比例增益
