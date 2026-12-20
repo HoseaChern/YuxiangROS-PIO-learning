@@ -359,6 +359,8 @@ void control_step() {
             balance_armed = false;
             portENTER_CRITICAL(&cmd_mux);
             cmd_enable = false; // 同步清除请求, 防止 ROS 侧 true 残留导致重新起控
+            cmd_linear_mps = 0.0f;
+            cmd_angular_rps = 0.0f;
             portEXIT_CRITICAL(&cmd_mux);
             motor.updateMotorSpeed(MOTOR_LEFT, 0);
             motor.updateMotorSpeed(MOTOR_RIGHT, 0);
@@ -378,7 +380,12 @@ void control_step() {
         // 转向环 (单一完整转向环, 见 docs/design/04_turn.md): 遥控角速度指令折算为目标转角指令
         // θ_cmd = -(Kd/Kp)·ωz_set (折算系数量纲 deg/(deg/s)=s, 见 docs/design/04_turn.md 公式;
         // 无指令 (teleop 松键发全零, ωz_set=0) 时 θ_cmd=0, 转向环仅剩阻尼项走直线
-        const float turn_cmd_deg = -(TURN_KD / TURN_KP) * omega_z_target;
+        // TURN_KP=0 时不做指令折算: Kd>0 退化为纯阻尼, Kd=0 输出 0;
+        // 避免 Kd/Kp 产生 inf/NaN 经 fmin/fmax 变成满限幅差模量
+        float turn_cmd_deg = 0.0f;
+        if (TURN_KP > 0.0f) {
+            turn_cmd_deg = -(TURN_KD / TURN_KP) * omega_z_target;
+        }
         pwm_delta = turn_pid.update_pwm_turn(turn_cmd_deg, omega_z);
 
         // 差模合成 (int 域求和, 避免窄化隐式告警): pwm_L = base + Δ, pwm_R = base - Δ
