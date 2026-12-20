@@ -59,7 +59,7 @@ $$
 
 ### 3.1 编译开关
 
-`config.example.h` 定义 `FISHBOT_AUTO_TUNE` 默认值为 0; `platformio.ini` 的 `esp32-s3-devkitc-1-tune` 环境在继承生产主固件配置的基础上追加 `-DFISHBOT_AUTO_TUNE=1`。生产环境的预处理分支不编入协议解析、队列与整定任务, 控制任务仅在停机时额外清零指令, 转向环增加零增益保护。
+实际烧录使用的主配置 `config.h` 定义 `FISHBOT_AUTO_TUNE` 默认值为 0, 入库镜像 `config.example.h` 同步同一配置块; `platformio.ini` 的 `esp32-s3-devkitc-1-tune` 环境在继承生产主固件配置的基础上追加 `-DFISHBOT_AUTO_TUNE=1`。生产环境的预处理分支不编入协议解析、队列与整定任务, 控制任务仅在停机时额外清零指令, 转向环增加零增益保护。
 
 ### 3.2 固件侧安全边界
 

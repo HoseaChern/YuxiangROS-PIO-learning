@@ -1,10 +1,11 @@
 /**
  * @file config.example.h
- * @brief 机器人运行配置模板: 硬件接线、部署环境与通用参数
+ * @brief config.h 的入库占位镜像: 硬件接线、部署环境与通用参数
  *
- * 使用方式: 复制本文件为 config.h, 并按实际硬件/部署修改。
- * config.h 已被 .gitignore 忽略, 不入版本库, 因此调整引脚/IP 不会污染 git 工作区。
- * 本文件与 config.h 使用同一 include guard, 同一翻译单元内只应包含其一。
+ * 从属关系: 实际编译烧录以本地 config.h 为准; 本文件只保存可入库的占位值与同步后的
+ * 通用结构。修改通用常量时先改 config.h, 再同步到本文件; 新机器可复制本文件为
+ * config.h 后填入本机引脚、WiFi 凭据与标定参数。
+ * config.h 已被 .gitignore 忽略, 本文件与 config.h 使用同一 include guard, 同一翻译单元内只应包含其一。
  *
  * 收纳范围 (src/fishbot_ctrl/、src/examples/ 与 src/stages/ 各固件共用):
  *   - 串口波特率与控制周期
@@ -45,7 +46,7 @@ constexpr uint8_t ENC_RIGHT_PIN_B = 18;
 
 // ---- 串口在线自整定编译开关 ----
 // 0 = 关闭 (默认生产固件); 1 = 开启有线 USB 串口在线整定服务
-// 通常不改本文件: 使用 platformio.ini 的 esp32-s3-devkitc-1-tune 环境注入
+// 通常无需手改: esp32-s3-devkitc-1-tune 环境以 -DFISHBOT_AUTO_TUNE=1 注入
 #ifndef FISHBOT_AUTO_TUNE
 #define FISHBOT_AUTO_TUNE 0
 #endif

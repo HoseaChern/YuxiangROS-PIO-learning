@@ -14,7 +14,7 @@
 5. micro_ros_platformio. <https://github.com/fishros/micro_ros_platformio>.
    访问日期 2026-09-10. micro-ROS PlatformIO 预编译支持。
 6. YDLidar X2L 产品资料: 接口线序、波特率与电机 PWM 规格. 硬件资料由用户
-   提供; 本工程接线与参数以 `include/RobotConfig/config.example.h` 为准。
+   提供; 本工程实际接线与参数以本地主配置 `include/RobotConfig/config.h` 为准, 入库镜像为 `config.example.h`。
 
 ## 本地库文档
 

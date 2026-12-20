@@ -33,6 +33,6 @@
 
 ## 约定
 
-- 机器相关参数只写在 `include/RobotConfig/config.h` 及其模板中, 文档引用参数名, 不重复写具体引脚数值。
+- 实际编译配置以 `include/RobotConfig/config.h` 为主, `config.example.h` 是随其结构同步的入库镜像; 文档引用参数名, 不重复写具体引脚数值。
 - 数值与判据只在其所属主题文档维护一处, 其他文档用链接引用。
 - 源码中的阶段增量注释与 `reproduction/index.md` 第 3 节的环境表对应。

@@ -11,7 +11,7 @@
 
 ```text
 include/                    共用头文件
-  RobotConfig/              config.example.h 模板与本地 config.h (不入库)
+  RobotConfig/              本地主配置 config.h (不入库) 与同步镜像 config.example.h
   NetBoot/                  STA/AP 网络自举与 micro-ROS transport 注册
   SemanticEnums/            语义化枚举
 lib/                        私有算法库 (Kinematics, PIDController) 与本地化第三方库

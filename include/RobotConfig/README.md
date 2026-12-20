@@ -13,7 +13,8 @@
 
 约束:
 
-- `config.h` 为本地真实配置, 已被 `.gitignore` 忽略; `config.example.h` 为入库模板。
+- `config.h` 是实际编译烧录使用的本地主配置, 已被 `.gitignore` 忽略; `config.example.h` 是它的入库占位镜像, 只负责保存通用结构、缺省值与占位凭据。
+- 主从关系: 新增或修改通用常量/配置结构时先改 `config.h`, 再把除本机专有值 (引脚、WiFi 凭据、标定增益等) 外的变更同步到 `config.example.h`; 两者共享的结构与通用常量必须保持一致。
 - 两个文件使用同一 include guard `ROBOTCONFIG_H`, 同一翻译单元只能包含其中一个。
 - `WIFI_SSID`/`WIFI_PASS` 要求可写 `char` 数组, 不能声明为 `constexpr`, 因为 `set_microros_wifi_transports` 接受 `char*`。
 - 仅纳入跨固件共享、环境相关的常量; 固件行为逻辑与按环境变化的常量留在各固件本地定义。
@@ -22,8 +23,8 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `config.example.h` | 入库模板, 含占位符凭据与默认参数 |
-| `config.h` | 本地真实配置, 不入库 |
+| `config.h` | 本地主权配置, 实际编译使用, 不入库 |
+| `config.example.h` | `config.h` 的入库占位镜像与同步模板, 含占位符凭据与默认参数 |
 | `include/NetBoot/net_boot.h` | 网络自举函数, 按 `WIFI_ROLE_AP` 建网并注册 micro-ROS transport; 位于独立头文件目录 |
 | `README.md` | 本库文档 |
 
@@ -32,7 +33,7 @@
 | 分组 | 常量 | 说明 |
 | --- | --- | --- |
 | 串口参数 | `SERIAL_BAUD` | 调试串口波特率 |
-| 在线整定开关 | `FISHBOT_AUTO_TUNE` | 默认 0; 调参环境 `esp32-s3-devkitc-1-tune` 注入 1 编译串口整定服务端 |
+| 在线整定开关 | `FISHBOT_AUTO_TUNE` | `config.h` 与镜像默认 0; 调参环境 `esp32-s3-devkitc-1-tune` 注入 1 编译串口整定服务端 |
 | 电机引脚 | `MOTOR_LEFT_PIN_A/B`, `MOTOR_RIGHT_PIN_A/B` | MCPWM 输出引脚 |
 | 编码器引脚 | `ENC_LEFT_PIN_A/B`, `ENC_RIGHT_PIN_A/B` | PCNT 输入引脚 |
 | 运动学参数 | `WHEEL_DISTANCE_MM`, `DISTANCE_PER_TICK_MM` | 轮距与单脉冲前进距离 |
@@ -63,7 +64,7 @@
 
 ## 4. 接口与用法
 
-首次部署复制模板:
+已有 `config.h` 的机器直接修改 `include/RobotConfig/config.h`。仅新机器首次部署时从镜像复制:
 
 ```bash
 cp include/RobotConfig/config.example.h include/RobotConfig/config.h
@@ -77,7 +78,7 @@ cp include/RobotConfig/config.example.h include/RobotConfig/config.h
 constexpr uint32_t period = LOOP_DELAY_MS;
 ```
 
-本地调整时只修改 `include/RobotConfig/config.h`, 例如更换 Agent IP、WiFi 凭据、PID 增益或引脚。模板更新不会自动同步到已存在的 `config.h`, 因此新增常量时需同时更新模板和本地副本。
+本地调整时只修改 `include/RobotConfig/config.h`, 例如更换 Agent IP、WiFi 凭据、PID 增益或引脚。新增或修改通用常量/配置结构时, 先改 `config.h`, 再同步到 `config.example.h`; 本机专有值只留在 `config.h`, `config.example.h` 保持占位值。
 
 ## 5. 注意事项
 

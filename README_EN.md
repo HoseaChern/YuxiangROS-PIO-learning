@@ -11,7 +11,7 @@
 
 ```text
 include/                    shared headers
-  RobotConfig/              config.example.h template and local config.h (ignored)
+  RobotConfig/              local primary config.h (ignored) and synchronized mirror config.example.h
   NetBoot/                  STA/AP network boot and micro-ROS transport setup
   SemanticEnums/            semantic enums
 lib/                        local algorithm libraries and vendored third-party libraries
@@ -40,11 +40,16 @@ the same micro-ROS executor. See [docs/design/index.md](docs/design/index.md).
 ## Quick Self-Check
 
 ```bash
+# existing setup: edit include/RobotConfig/config.h directly
+# new machine only:
 cp include/RobotConfig/config.example.h include/RobotConfig/config.h
 pio run -e esp32-s3-devkitc-1
 pio test -d test -e native
 ```
 
+`config.h` is the primary compile and upload configuration. `config.example.h` is its
+repository mirror: keep shared constants and structure synchronized from `config.h` to
+`config.example.h`, while machine-specific pin, WiFi and calibration values stay local.
 See [docs/reproduction/index.md](docs/reproduction/index.md) for full build, upload and
 integration commands.
 

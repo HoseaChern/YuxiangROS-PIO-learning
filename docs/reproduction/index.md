@@ -36,13 +36,13 @@
 | SDA           | GPIO10        | `IMU_SDA_PIN` |
 | SCL           | GPIO9         | `IMU_SCL_PIN` |
 
-共用编译期常量位于 `include/RobotConfig/config.h`, 模板为 `config.example.h`。首次部署复制模板:
+共用编译期常量位于 `include/RobotConfig/config.h`, 它是实际编译烧录使用的主配置; `config.example.h` 是它的入库占位镜像。已有 `config.h` 的机器直接修改 `config.h`, 通用常量与配置结构变更再同步到 `config.example.h`。仅新机器首次部署从镜像复制:
 
 ```bash
 cp include/RobotConfig/config.example.h include/RobotConfig/config.h
 ```
 
-按实际部署修改 `config.h` 中的 WiFi 凭据、`AGENT_IP_STR`、`WIFI_ROLE_AP`、引脚与 PID 参数。模板更新不会自动同步到已有本地 `config.h`。
+按实际部署修改 `config.h` 中的 WiFi 凭据、`AGENT_IP_STR`、`WIFI_ROLE_AP`、引脚与 PID 参数; `config.example.h` 只保留占位值。
 
 ## 3. 编译与烧录通用命令
 
