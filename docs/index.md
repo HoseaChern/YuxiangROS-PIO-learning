@@ -5,7 +5,7 @@
 1. 先读仓库根目录 [README.md](../README.md), 了解定位、仓库地图与最短自检。
 2. 需要理解控制模型与公式时读 [design/index.md](design/index.md) 及各专题文档。
 3. 需要在新机器上部署、构建、联调时读 [reproduction/index.md](reproduction/index.md)。
-4. 需要整定 PID 参数时读 [tuning.md](reproduction/tuning.md)。
+4. 需要整定 PID 参数时读 [tuning.md](reproduction/tuning.md); 需要有线串口在线整定时读 [08_auto_tuning.md](design/08_auto_tuning.md) 与 [tuning/README.md](../tuning/README.md)。
 5. 遇到构建、串口、网络或雷达故障时读 [troubleshooting.md](troubleshooting.md)。
 6. 库的接口与配置在各自目录维护: [include/RobotConfig/README.md](../include/RobotConfig/README.md)、
    [lib/Kinematics/README.md](../lib/Kinematics/README.md)、
@@ -16,7 +16,7 @@
 | 文档 | 职责 |
 | --- | --- |
 | [design/index.md](design/index.md) | 系统目标与控制链、已知限制、专题索引 |
-| `design/01~07_*.md` | 按系统层次编号的专题: 公式推导、变量定义、模型假设、算法映射与设计依据 |
+| `design/01~08_*.md` | 按系统层次编号的专题: 公式推导、变量定义、模型假设、算法映射与设计依据; 08 为有线串口在线整定设计 |
 | [reproduction/index.md](reproduction/index.md) | 环境、配置、构建烧录、阶段接口、雷达透传步骤、建图导航命令 |
 | [tuning.md](reproduction/tuning.md) | 各环调参顺序、观测现象、判据与安全提示 |
 | [troubleshooting.md](troubleshooting.md) | 故障现象、诊断路径、控制排障记录与处理 |

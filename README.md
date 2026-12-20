@@ -23,6 +23,7 @@ src/stages/                 4 个递进阶段固件, 每阶段仅保留最终源
   stage03_balance_teleop    三环串级直立控制 + 无线遥控
   stage04_lidar_bridge      雷达 UART 到 TCP 透传 (独立分支)
 test/                       pio test 单元测试目录
+tuning/                     主线固件有线 USB 串口在线整定上位机 (可选调参环境)
 docs/                       设计、复现、调参、排障与参考资料
 platformio.ini              主固件、4 示例、4 阶段环境配置
 ```
@@ -59,6 +60,7 @@ pio test -d test -e native
 - [docs/design/index.md](docs/design/index.md): 系统架构与专题文档链接
 - [docs/reproduction/index.md](docs/reproduction/index.md): 环境、构建烧录、联调与建图导航
 - [docs/reproduction/tuning.md](docs/reproduction/tuning.md): 直立环、速度环与转向环调参步骤
+- [docs/design/08_auto_tuning.md](docs/design/08_auto_tuning.md): 有线串口在线整定协议、安全约束、代价与搜索设计; 使用说明见 [tuning/README.md](tuning/README.md)
 - [docs/troubleshooting.md](docs/troubleshooting.md): 构建、网络、雷达与控制故障
 - [docs/tools/](docs/tools/): PlatformIO 使用与网络配置
 - [docs/references.md](docs/references.md): 原书与库来源

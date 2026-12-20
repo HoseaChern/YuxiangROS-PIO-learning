@@ -32,6 +32,7 @@
 | [05_teleop.md](05_teleop.md) | 无线指令话题、限幅、转向折算与串口后备 |
 | [06_lidar_bridge.md](06_lidar_bridge.md) | 雷达透传接口、链路机制与缓冲预算 |
 | [07_fusion.md](07_fusion.md) | 融合固件话题契约、任务划分、并发安全、起控停机与阶段收敛 |
+| [08_auto_tuning.md](08_auto_tuning.md) | 主线三环增益有线串口在线整定: 编译隔离、协议、安全约束、代价与搜索 |
 
 ## 4. 已知限制
 

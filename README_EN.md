@@ -23,6 +23,7 @@ src/stages/                 progressive stage firmwares, final source per stage
   stage03_balance_teleop    cascaded upright control + wireless teleoperation
   stage04_lidar_bridge      lidar UART to TCP passthrough (independent branch)
 test/                       pio test unit test directory
+tuning/                     wired USB serial online tuning host for the main firmware (optional tune build)
 docs/                       design, reproduction, tuning, troubleshooting, references
 platformio.ini              main firmware, 4 examples and 4 stage environments
 ```
@@ -53,6 +54,7 @@ integration commands.
 - [docs/design/index.md](docs/design/index.md): architecture and design topic links
 - [docs/reproduction/index.md](docs/reproduction/index.md): setup, build, integration, navigation
 - [docs/reproduction/tuning.md](docs/reproduction/tuning.md): controller tuning procedure
+- [docs/design/08_auto_tuning.md](docs/design/08_auto_tuning.md): wired USB serial online tuning protocol, safety, cost and search; usage in [tuning/README.md](tuning/README.md)
 - [docs/troubleshooting.md](docs/troubleshooting.md): build, network, lidar and control faults
 - [docs/tools/](docs/tools/): PlatformIO usage and network configuration
 - [docs/references.md](docs/references.md): book and library references

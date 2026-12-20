@@ -43,7 +43,7 @@ ros2 topic pub /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z:
 | 0 | 机械中值 $\theta_0$ | 无 (仅 `kIdle` 下 `c` 标定) | `UPRIGHT_KP/KD`, `SPEED_KP/KI`, `TURN_KP/KD` 不影响标定; 上电保持 `kIdle` |
 | 1 | 直立环 PD | `UPRIGHT_KP`, `UPRIGHT_KD` | `SPEED_KP=SPEED_KI=SPEED_KD=0`, `TURN_KP=TURN_KI=TURN_KD=0`; 整定 Kp 时另置 `UPRIGHT_KD=0`, `UPRIGHT_KI=0` |
 | 2 | 速度环 PI | `SPEED_KP`, `SPEED_KI` | `TURN_KP=TURN_KI=TURN_KD=0`; 整定 Kp 时另置 `SPEED_KI=0`; 直立环保持步骤 1 的定值 |
-| 3 | 转向环 PD | `TURN_KD`, `TURN_KP` | 直立环与速度环保持步骤 1、2 定值; `TURN_KI=0` |
+| 3 | 转向环 PD | `TURN_KD` 为有效增益, `TURN_KP` 仅保持正值 | 直立环与速度环保持步骤 1、2 定值; `TURN_KI=0` |
 | 4 | 限幅与联调 | `UPRIGHT_PWM_LIMIT`, `SPEED_OUTPUT_LIMIT`, `TURN_PWM_LIMIT`, `CMD_MAX_*` | 三环均已定值, 不再修改增益 |
 
 每次只修改一个增益参数, 修改后重新烧录并记录对应现象。禁止在多个环增益同时变化的情况下判断临界值。
@@ -116,10 +116,10 @@ constexpr float TURN_KI = 0.0f;
 
 ### 5.2 整定步骤
 
-1. Kd 极性: 设置 `TURN_KP=0`、较小 `TURN_KD`, 手扶转动车体, 偏航角速度 `omega_z` 产生的差模输出应抑制该转动方向。若车体被"帮助"继续转动, 阻尼反馈符号错误。
+1. Kd 极性: 设置 `TURN_KP=0`、较小 `TURN_KD`, 手扶转动车体, 偏航角速度 `omega_z` 产生的差模输出应抑制该转动方向。若车体被"帮助"继续转动, 阻尼反馈符号错误。`TURN_KP=0` 时固件不做指令折算, 只保留 `TURN_KD` 的阻尼项。
 2. Kd 大小: 固定纵向速度 (如 `linear.x = 0.05`) 且 `angular.z = 0`, 增大 `TURN_KD` 至车体能够抑制自发偏航并直线行驶; 若出现横向抖动则降低 `TURN_KD`。
-3. Kp 极性与大小: 设置非零 `TURN_KP`, 发布 `angular.z = 0.2`; 正指令应使车体左转 (左转为正), 负指令右转。逐步增大 `angular.z` 与 `TURN_KP`, 转向响应应加快且车体不失稳; 若出现抖动或倾斜失衡, 降低 `TURN_KP` 或 `TURN_PWM_LIMIT`。
-4. 增益耦合校验: 由于指令折算系数为 $-(K_d^t/K_p^t)$, 修改任一增益后重新验证正负转向方向、零速直线稳定性与角速度跟踪效果。
+3. Kp 与转向方向: 设置非零 `TURN_KP` (例如 1.0), 发布 `angular.z = 0.2`; 正指令应使车体左转 (左转为正), 负指令右转。由式 $\Delta=\mathrm{clamp}(K_d^t(\omega_z-\omega_{z,\text{set}}))$ 可知 `TURN_KP` 在折算中抵消, 不单独改变转向响应; 转向快慢与阻尼由 `TURN_KD` 决定。出现抖动或倾斜失衡时降低 `TURN_KD` 或 `TURN_PWM_LIMIT`。
+4. 有效增益校验: 修改 `TURN_KD` 后重新验证正负转向方向、零速直线稳定性与角速度跟踪效果; 修改 `TURN_KP` 只用于核对指令折算与最小正值约束, 不期望改变稳态响应。
 5. 限幅校验: 将 `angular.z` 设为极大值 (超过 `CMD_MAX_ANGULAR_DEG_S`) 时固件侧限幅生效, 差模输出不超过 `TURN_PWM_LIMIT`, 且不破坏直立平衡。
 
 验收: `angular.z=0` 时车体保持直线且 `omega_z` 有界; 正负角速度指令对应正确转向方向; 无转向引起的俯仰失稳。
@@ -143,7 +143,9 @@ constexpr float TURN_KI = 0.0f;
 
 ## 7. 安全约束
 
-1. 每次修改参数后重新编译烧录并重新上电; 不允许在未重新验证极性的情况下直接放开速度或转向指令。
+1. 手动整定时, 每次修改参数后重新编译烧录并重新上电; 不允许在未重新验证极性的情况下直接放开速度或转向指令。
 2. 调参全程手扶车体或架空车体, 周围留出足够空间; 高频抖动时立即断开电机供电。
 3. 调直立环时速度环与转向环必须置零; 调速度环时转向环必须置零; 不允许三环同时从零增大。
 4. 增益修改后记录参数值、串口现象与结果; 参数定值最终写入 `config.h` 并重新构建验证。
+
+主固件另提供可选的有线 USB 串口在线整定环境 `esp32-s3-devkitc-1-tune`, 设计见 [08_auto_tuning.md](../design/08_auto_tuning.md), 使用说明见 [tuning/README.md](../../tuning/README.md)。生产固件默认不包含整定服务; 手动整定流程仍是上电、排障与整定结果的最终验证基线。

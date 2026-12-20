@@ -32,6 +32,7 @@
 | 分组 | 常量 | 说明 |
 | --- | --- | --- |
 | 串口参数 | `SERIAL_BAUD` | 调试串口波特率 |
+| 在线整定开关 | `FISHBOT_AUTO_TUNE` | 默认 0; 调参环境 `esp32-s3-devkitc-1-tune` 注入 1 编译串口整定服务端 |
 | 电机引脚 | `MOTOR_LEFT_PIN_A/B`, `MOTOR_RIGHT_PIN_A/B` | MCPWM 输出引脚 |
 | 编码器引脚 | `ENC_LEFT_PIN_A/B`, `ENC_RIGHT_PIN_A/B` | PCNT 输入引脚 |
 | 运动学参数 | `WHEEL_DISTANCE_MM`, `DISTANCE_PER_TICK_MM` | 轮距与单脉冲前进距离 |
@@ -82,4 +83,5 @@ constexpr uint32_t period = LOOP_DELAY_MS;
 
 - 不要把真实凭据提交入库; 只提交 `config.example.h` 占位符。
 - `config.h` 中的 PID 参数修改后需要重新编译烧录固件。
+- 在线整定使用独立环境 `esp32-s3-devkitc-1-tune`, 只改 RAM 参数; 整定得到的常量需写回 `config.h` 并重新编译生产固件, 用法见 [tuning/README.md](../../tuning/README.md)。
 - 配置头为纯头文件目录, `platformio.ini` 的 `build_flags` 显式加入 `-I${PROJECT_DIR}/include/RobotConfig`; 修改目录结构时需同步更新该路径。
