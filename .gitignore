@@ -3,6 +3,9 @@
 .vscode/
 
 __pycache__/
+.pytest_cache/
+.ruff_cache/
+tuning_runs/
 
 include/RobotConfig/config.h
 

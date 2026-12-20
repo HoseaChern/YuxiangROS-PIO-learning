@@ -1,0 +1,84 @@
+# FishBot 主固件有线串口在线整定配置.
+# 参数名与固件 @INFO 暴露的名称一致; 边界必须落在固件安全边界内.
+# 模型、代价与安全约束见 docs/design/08_auto_tuning.md.
+
+protocol_version = 1
+telemetry_divider = 2      # 2 * 5 ms = 10 ms, 即 100 Hz 遥测
+heartbeat_ms = 100         # 必须小于固件 1000 ms 链路看门狗
+
+[safety]
+settle_s = 0.5             # 武装完成后、指令时间表开始前的零指令预稳时间
+arm_timeout_s = 2.0        # 等待 kIdle -> kRunning 的上限
+tilt_abort_deg = 20.0      # 上位机倾角中止阈值, 小于固件 45 deg 倒地保护
+
+[cost]
+theta_tol_deg = 2.0
+theta_rate_tol_dps = 20.0
+speed_tol_mm_s = 20.0
+yaw_tol_dps = 15.0
+control_weight = 0.02
+fall_penalty = 1000000.0
+
+[search]
+step_fraction = 0.15       # 对数空间步长, exp(0.15) - 1 约 16%
+min_step_fraction = 0.04
+max_rounds = 3
+improvement_epsilon = 1.0e-4
+
+# ---- 阶段 1: 直立环 PD (速度环与转向环置零隔离) ----
+[phases.upright]
+params = ["upright_kp", "upright_kd"]
+inactive = { speed_kp = 0.0, speed_ki = 0.0, turn_kp = 0.0, turn_kd = 0.0 }
+bounds = { upright_kp = [9.0, 22.0], upright_kd = [0.5, 1.4] }
+abort_on_fall = true
+
+[phases.upright.scenario]
+settle_s = 0.8
+duration_s = 2.0
+
+[[phases.upright.waypoints]]
+at_s = 0.0
+linear_mps = 0.0
+angular_rps = 0.0
+
+# ---- 阶段 2: 速度环 PI (转向环置零, 直立环保持阶段 1 结果) ----
+[phases.speed]
+params = ["speed_kp", "speed_ki"]
+inactive = { turn_kp = 0.0, turn_kd = 0.0 }
+bounds = { speed_kp = [0.02, 0.08], speed_ki = [0.00005, 0.0006] }
+abort_on_fall = true
+
+[phases.speed.scenario]
+settle_s = 0.6
+duration_s = 2.6
+
+[[phases.speed.waypoints]]
+at_s = 0.0
+linear_mps = 0.0
+angular_rps = 0.0
+
+[[phases.speed.waypoints]]
+at_s = 0.4
+linear_mps = 0.06
+angular_rps = 0.0
+
+# ---- 阶段 3: 转向阻尼 (有效增益只有 turn_kd, turn_kp 保持基线) ----
+[phases.turn]
+params = ["turn_kd"]
+inactive = {}
+bounds = { turn_kd = [0.2, 1.2] }
+abort_on_fall = true
+
+[phases.turn.scenario]
+settle_s = 0.5
+duration_s = 2.8
+
+[[phases.turn.waypoints]]
+at_s = 0.0
+linear_mps = 0.05
+angular_rps = 0.0
+
+[[phases.turn.waypoints]]
+at_s = 0.8
+linear_mps = 0.05
+angular_rps = 0.25
