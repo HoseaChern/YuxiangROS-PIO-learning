@@ -13,7 +13,7 @@
 | 4    | [main_firmware.md](main_firmware.md)                   | `esp32-s3-devkitc-1`     | 主固件融合：平衡控制 + 里程计 + 雷达透传         |
 | 5    | [mapping_navigation.md](mapping_navigation.md)         | 主固件 + 上位机          | TF、建图、保存地图与导航                         |
 
-示例环境 `example01_helloworld`、`example02_LED`、`example03_Ultrasound`、`example04_IMU` 用于参考书章节验证, 构建方式与阶段固件相同。
+示例环境 `example01_helloworld`、`example02_LED`、`example03_Ultrasound`、`example04_IMU` 用于参考书章节验证; 工具环境 `tool01_motor_check` 用于电机转向自检, `tool02_encoder_calibration` 用于编码器脉冲读取与标定, 操作与判据见 [motor_encoder_tools.md](motor_encoder_tools.md)。构建方式与阶段固件相同。
 
 ## 2. 环境与配置
 

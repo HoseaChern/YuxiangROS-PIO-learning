@@ -17,6 +17,7 @@ include/                    shared headers
 lib/                        local algorithm libraries and vendored third-party libraries
 src/fishbot_ctrl/           main firmware: stage03 base + stage04 lidar + stage02 odometry
 src/examples/               book code snippets, contents unchanged
+src/tools/                  motor direction self-test (tool01_motor_check) and encoder calibration (tool02_encoder_calibration)
 src/stages/                 progressive stage firmwares, final source per stage
   stage01_motion_bringup    inverse kinematics + PID wheel speed loop
   stage02_ros_motion        micro-ROS /cmd_vel subscription and /odom publication
@@ -59,6 +60,7 @@ integration commands.
 - [docs/design/index.md](docs/design/index.md): architecture and design topic links
 - [docs/reproduction/index.md](docs/reproduction/index.md): setup, build, integration, navigation
 - [docs/reproduction/tuning.md](docs/reproduction/tuning.md): controller tuning procedure
+- [docs/reproduction/motor_encoder_tools.md](docs/reproduction/motor_encoder_tools.md): motor direction self-test and encoder pulse calibration tools
 - [docs/design/08_auto_tuning.md](docs/design/08_auto_tuning.md): wired USB serial online tuning protocol, safety, cost and search; usage in [tuning/README.md](tuning/README.md)
 - [docs/troubleshooting.md](docs/troubleshooting.md): build, network, lidar and control faults
 - [docs/tools/](docs/tools/): PlatformIO usage and network configuration

@@ -70,8 +70,8 @@ constexpr float TARGET_ANGULAR_SPEED_RAD_S = 0.1f; // 目标角速度, 单位 ra
 
 // ---- 测试专用参数 ----
 
-constexpr uint32_t STEP_DELAY_MS = 2000;    // stage01_motion_bringup: 每个方向保持时间, 单位 ms
-constexpr int16_t MOTOR_SPEED = 70;         // stage01_motion_bringup: 测试转速, 范围 [-100, 100]
+constexpr uint32_t STEP_DELAY_MS = 2000;    // tool01_motor_check: 每个方向保持时间, 单位 ms
+constexpr int16_t MOTOR_SPEED = 70;         // tool01_motor_check: 测试转速, 范围 [-100, 100]
 constexpr float TARGET_SPEED_MM_S = 100.0f; // stage01_motion_bringup: 目标轮速, 单位 mm/s
 
 // ---- 单位换算 ----

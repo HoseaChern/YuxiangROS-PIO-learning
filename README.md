@@ -17,6 +17,7 @@ include/                    共用头文件
 lib/                        私有算法库 (Kinematics, PIDController) 与本地化第三方库
 src/fishbot_ctrl/           主固件: stage03 基线融合 stage04 雷达透传与 stage02 里程计发布
 src/examples/               4 个参考书代码片段, 内容保持原样
+src/tools/                  电机转向自检 (tool01_motor_check) 与编码器标定 (tool02_encoder_calibration)
 src/stages/                 4 个递进阶段固件, 每阶段仅保留最终源码
   stage01_motion_bringup    运动学逆解 + PID 轮速闭环
   stage02_ros_motion        micro-ROS 订阅 /cmd_vel 与发布 /odom
@@ -60,6 +61,7 @@ pio test -d test -e native
 - [docs/design/index.md](docs/design/index.md): 系统架构与专题文档链接
 - [docs/reproduction/index.md](docs/reproduction/index.md): 环境、构建烧录、联调与建图导航
 - [docs/reproduction/tuning.md](docs/reproduction/tuning.md): 直立环、速度环与转向环调参步骤
+- [docs/reproduction/motor_encoder_tools.md](docs/reproduction/motor_encoder_tools.md): 电机转向自检与编码器脉冲标定工具
 - [docs/design/08_auto_tuning.md](docs/design/08_auto_tuning.md): 有线串口在线整定协议、安全约束、代价与搜索设计; 使用说明见 [tuning/README.md](tuning/README.md)
 - [docs/troubleshooting.md](docs/troubleshooting.md): 构建、网络、雷达与控制故障
 - [docs/tools/](docs/tools/): PlatformIO 使用与网络配置

@@ -1,6 +1,6 @@
 # 三环串级调参指南
 
-当前固件仅保留三环合一版本 (`stage03_balance_teleop` 与主固件), 不存在独立直立环、独立速度环或独立转向环程序。调参在各环参数集中于 `include/RobotConfig/config.h`, 修改后重新编译烧录。
+当前固件仅保留三环合一版本 (`stage03_balance_teleop` 与主固件), 不存在独立直立环、独立速度环或独立转向环程序。调参在各环参数集中于 `include/RobotConfig/config.h`, 修改后重新编译烧录。整定前先按 [motor_encoder_tools.md](motor_encoder_tools.md) 完成电机转向自检与编码器脉冲标定。
 
 ## 1. 接口与配置方式
 
